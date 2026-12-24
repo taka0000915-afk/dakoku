@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>メディアCoCo 出退勤</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;font-size:19px;line-height:1.6;color:#1d2430;background:#eef1f5}
+#app{max-width:520px;margin:0 auto;min-height:100vh;padding:20px 18px 40px}
+body.blue{background:#0f55b5;color:#fff}body.red{background:#b91f1f;color:#fff}
+h1{font-size:46px;margin:8px 0;text-align:center;letter-spacing:.1em}h2{font-size:25px;margin:6px 0 14px;text-align:center}
+.who{text-align:center;font-size:25px;font-weight:700}.time{text-align:center;font-size:36px;font-weight:700;margin:4px 0}
+.msg{text-align:center;font-size:23px;font-weight:700;margin:20px 0}.c{text-align:center}
+.card{background:#fff;color:#1d2430;border-radius:16px;padding:18px;margin:14px 0}
+button{font:inherit;font-weight:700;width:100%;min-height:60px;border:2px solid #56606d;border-radius:14px;background:#fff;color:#1d2430;padding:10px;margin:7px 0}
+button.big{font-size:29px;min-height:92px}button.go{background:#0f55b5;border-color:#0f55b5;color:#fff}button.stop{background:#b91f1f;border-color:#b91f1f;color:#fff}
+button.on{background:#1d2430;border-color:#1d2430;color:#fff}button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:4px solid #f2b400;outline-offset:2px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input,select,textarea{font:inherit;font-size:20px;width:100%;min-height:56px;padding:10px;border:2px solid #7a8492;border-radius:12px;background:#fff;color:#1d2430}
+input.pin{text-align:center;font-size:36px;letter-spacing:.4em}
+.warn{background:#fff1c9;color:#5c3c00;border-radius:12px;padding:12px;margin:12px 0;font-weight:700}
+.err{background:#fff;color:#a30d0d;border:3px solid #a30d0d;border-radius:12px;padding:12px;margin:12px 0;font-weight:700}
+.fix{color:#c00000;font-weight:700}.tap{text-decoration:underline;cursor:pointer}.small{font-size:16px}.rec{border-top:1px solid #cfd5dd;padding:12px 0}.rec button{min-height:48px;font-size:17px}
+</style>
+</head>
+<body>
+<div id="app" aria-live="polite"><p class="msg">読み込み中…</p></div>
+<script>
+var SERVER = 'https://script.google.com/macros/s/AKfycbzkXThJJ-zI6in30Hr0m3uIgIl3FpRj2XXygzJtap1lL6cVJPrRdwfkKo016oalwQy5PA/exec';
+var Q = new URLSearchParams(location.search);
+var BOOT = { mode: ['office', 'outside', 'approve'].indexOf(Q.get('mode')) >= 0 ? Q.get('mode') : 'view', seen: Q.get('seen') === '1', id: Q.get('id') || '', no: Q.get('no') || '', k: Q.get('k') || '' };
+var app = document.getElementById('app'), me = {}, S = null, auto = !BOOT.seen;
+try { me = JSON.parse(localStorage.getItem('coco-device') || '{}'); } catch (e) {}
+
+function uuid() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : 'x' + Date.now() + '-' + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2); }
+var openId = uuid();
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function el(id) { return document.getElementById(id); }
+function val(id) { return el(id) ? el(id).value : ''; }
+function on(id, f) { if (el(id)) el(id).onclick = f; }
+function draw(color, html) { document.body.className = color; app.innerHTML = html + '<div id="err"></div>'; window.scrollTo(0, 0); }
+function error(m) {
+  var box = el('err');
+  box.innerHTML = '<div class="err" role="alert">' + esc(m) + '</div>';
+  box.scrollIntoView({ block: 'center' });
+}
+/* 送信中はボタンを止め、保存の確認が返ってから次の画面へ進む */
+function call(name, p, ok, onFail) {
+  var bs = [].slice.call(document.querySelectorAll('button')), was = bs.map(function (b) { return b.disabled; });
+  bs.forEach(function (b) { b.disabled = true; });
+  var back = function (m) { bs.forEach(function (b, i) { b.disabled = was[i]; }); (onFail || error)(m); };
+  var stop = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (stop) stop.abort(); }, 45000);
+  fetch(SERVER, { method: 'POST', body: JSON.stringify({ name: name, p: p }), signal: stop ? stop.signal : undefined }).then(function (x) { return x.json(); }).then(function (r) {
+    clearTimeout(timer);
+    if (!r || r.error) back(r ? r.error : '通信エラーです。もう一度押してください。'); else setTimeout(function () { ok(r); }, 0);
+  }, function () { clearTimeout(timer); back('通信できませんでした。電波を確認して、もう一度押してください。'); });
+}
+function withMe(o) { o = o || {}; o.staffId = me.staffId; o.token = me.token; o.mode = BOOT.mode; return o; }
+
+/* ---- 打刻 ---- */
+function open(confirmed) {
+  call('open', withMe({ auto: auto, confirmed: !!confirmed, reqId: openId }), show, function (m) {
+    draw('', '<h2>まだ記録できていません</h2><button class="big go" id="re">もう一度ためす</button>'); on('re', function () { open(confirmed); }); error(m);
+  });
+}
+function head() { return '<div class="who">' + esc(S.name) + ' さん</div>'; }
+var recBtn = '<button id="view">自分の記録を見る・修正申請</button>';
+function show(r) {
+  S = r;
+  if (r.screen === 'register') return register(r.staff);
+  if (r.screen === 'inDone') return inDone();
+  if (r.screen === 'outDone') return outDone();
+  if (r.screen === 'out') return outForm();
+  if (r.screen === 'long') {
+    draw('red', head() + '<h2>前回の出勤から<br>16時間以上たっています</h2><p class="c">前回の出勤：' + esc(r.inAt) + '</p><div class="card"><button class="big" id="a">前回の退勤を<br>忘れていた</button><p class="small">前回の退勤時刻を入れて、今日の出勤を記録します。</p><button class="big stop" id="b">いま退勤</button><p class="small">ずっと仕事をしていて、これから帰るとき。</p></div>');
+    on('a', forgotForm); on('b', outForm); return;
+  }
+  if (r.screen === 'confirmIn' || r.screen === 'askIn') {
+    draw('', head() + '<h2>' + (r.at ? 'さきほど退勤しています<br>（' + esc(r.at) + '）' : 'まだ出勤していません') + '</h2><button class="big go" id="a">' + (r.at ? 'もう一度 出勤する' : '出勤する') + '</button>' + recBtn);
+    on('a', function () { open(true); }); on('view', pinForm); return;
+  }
+  if (r.screen === 'already') draw('', head() + '<h1>' + esc(r.state) + '済み</h1><p class="time">' + esc(r.at) + '</p><p class="msg">もう記録されています。<br>このまま閉じて大丈夫です。</p>' + recBtn);
+  else draw('', head() + '<h2>出勤を取り消しました</h2><p class="c">出勤するときは、QRをもう一度読んでください。</p>' + recBtn);
+  on('view', pinForm);
+}
+function register(staff) {
+  draw('', '<h2>この端末をはじめて使います</h2><div class="card"><label for="sid">名前</label>' + staffSelect(staff) + '<label for="pin">暗証番号（4けた）</label>' + pinInput() + '<button class="big go" id="a">登録する</button></div>');
+  on('a', function () {
+    call('register', { staffId: val('sid'), pin: val('pin') }, function (r) {
+      me = r; try { localStorage.setItem('coco-device', JSON.stringify(r)); } catch (e) {}
+      open();
+    });
+  });
+}
+function staffSelect(staff) {
+  return '<select id="sid"><option value="">選んでください</option>' + staff.map(function (s) { return '<option value="' + esc(s.id) + '"' + (s.id === me.staffId ? ' selected' : '') + '>' + esc(s.name) + '</option>'; }).join('') + '</select>';
+}
+function pinInput() { return '<input class="pin" id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off">'; }
+
+function inDone() {
+  var out = BOOT.mode === 'outside' ? '<div class="card" id="rs"><label for="reason">外で打刻した理由</label><input id="reason" maxlength="200" placeholder="例：直行ロケ"><button id="save">理由を保存</button></div>' : '';
+  draw('blue', head() + '<h1>出勤</h1><p class="time">' + esc(S.at) + '</p><p class="msg">おはようございます!<br>今日も一日よろしくお願いします。</p>' + out + '<button id="cancel"></button>');
+  var end = Date.now() + S.cancelMs, id = S.recordId;
+  var tick = function () {
+    var b = el('cancel'), n = Math.ceil((end - Date.now()) / 1000);
+    if (!b) return clearInterval(t);
+    if (n <= 0) { b.remove(); clearInterval(t); } else b.textContent = '出勤を取り消す（あと' + n + '秒）';
+  };
+  var t = setInterval(tick, 500); tick();
+  on('cancel', function () { call('cancel', withMe({ recordId: id }), function () { S.screen = 'cancelled'; show(S); }); });
+  on('save', function () { call('outsideReason', withMe({ recordId: id, reason: val('reason') }), function () { el('rs').innerHTML = '<b>理由を保存しました。</b>'; [].forEach.call(document.querySelectorAll('button'), function (b) { b.disabled = false; }); }); });
+}
+
+function restInput(v) {
+  return '<label for="rest">休憩時間</label><div class="row">' + [0, 30, 45, 60].map(function (m) { return '<button type="button" class="rq" data-m="' + m + '">' + m + '分</button>'; }).join('') +
+    '</div><div class="row"><input id="rest" type="number" inputmode="numeric" min="0" max="1440" value="' + v + '"><span style="align-self:center">分（中抜けも足す）</span></div>';
+}
+function bindRest(f) {
+  var up = function () { [].forEach.call(document.querySelectorAll('.rq'), function (b) { b.className = 'rq' + (b.dataset.m === val('rest') ? ' on' : ''); }); if (f) f(); };
+  [].forEach.call(document.querySelectorAll('.rq'), function (b) { b.onclick = function () { el('rest').value = b.dataset.m; up(); }; });
+  el('rest').oninput = up; up();
+}
+/* 作業内容：基本3枠、追加で最大5枠 */
+var W = null;
+function worksHtml(title) { return '<div class="card"><b>' + title + '</b><p class="small">使わない欄は、そのままで大丈夫です。</p><div id="wk"></div><button id="wadd">＋ 作業を追加</button></div>'; }
+function bindWorks(lines, programs) {
+  var list = lines.map(function (l) { var m = /^(ロケ・取材|編集)／(.+)$/.exec(l); return m ? { kind: m[1], value: m[2] } : { kind: 'それ以外', value: l }; });
+  while (list.length < 3) list.push({ kind: '', value: '' });
+  var opt = function (v, t, sel) { return '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+  var read = function () { list.forEach(function (w, i) { w.kind = val('k' + i); if (el('v' + i)) w.value = val('v' + i); }); return list; };
+  var paint = function () {
+    el('wk').innerHTML = list.map(function (w, i) {
+      var ps = programs.indexOf(w.value) < 0 && w.value ? programs.concat([w.value]) : programs, n = '作業' + '①②③④⑤'.charAt(i);
+      return '<div class="rec"><label for="k' + i + '">' + n + '</label><select id="k' + i + '" data-i="' + i + '" class="wkind">' + opt('', '−', w.kind) + opt('ロケ・取材', 'ロケ・取材', w.kind) + opt('編集', '編集', w.kind) + opt('それ以外', 'それ以外', w.kind) + '</select>' +
+        (!w.kind ? '' : w.kind === 'それ以外' ? '<input id="v' + i + '" aria-label="' + n + 'の仕事内容" maxlength="60" placeholder="仕事内容（例：打合せ）" value="' + esc(w.value) + '" style="margin-top:8px">' :
+          '<select id="v' + i + '" aria-label="' + n + 'の番組" style="margin-top:8px"><option value="">番組を選んでください</option>' + ps.map(function (p) { return opt(p, p, w.value); }).join('') + '</select>') + '</div>';
+    }).join('');
+    [].forEach.call(document.querySelectorAll('.wkind'), function (x) { x.onchange = function () { var i = Number(x.dataset.i), old = list[i].kind; read(); if ((old === 'それ以外') !== (list[i].kind === 'それ以外')) list[i].value = ''; paint(); }; });
+    el('wadd').style.display = list.length >= 5 ? 'none' : '';
+  };
+  on('wadd', function () { read(); list.push({ kind: '', value: '' }); paint(); });
+  W = read; paint();
+}
+function outForm() {
+  var id = uuid(), overs = [];
+  draw('red', head() + '<h1>退勤</h1><p class="c">出勤：' + esc(S.inAt) + '</p><div class="card">' + restInput(60) + '<div id="w"></div></div>' +
+    worksHtml('今日の作業') + '<div class="card"><b>ロケ・取材で時間超過したときだけ</b><div id="ov"></div><button id="add">＋ 超過を入力</button></div>' +
+    (BOOT.mode === 'outside' ? '<div class="card"><label for="reason">外で打刻した理由</label><input id="reason" maxlength="200" placeholder="例：直帰"></div>' : '') +
+    '<button class="big" id="go">退勤する</button>' + (S.nextDay && S.screen === 'out' ? '<button id="fg">前回の退勤を忘れていた</button>' : '') + recBtn);
+  bindRest(function () {
+    var br = Number(val('rest')), h = (Date.now() - S.inMs) / 3600000 - br / 60;
+    el('w').innerHTML = (h > 8 && br < 60) || (h > 6 && br < 45) ? '<div class="warn">休憩が短いようです。法律では、実働6時間を超えたら45分以上、8時間を超えたら60分以上の休憩が必要です。</div>' : '';
+  });
+  bindWorks([], S.programs);
+  var keep = function () { overs = overs.map(function (o, i) { return { program: val('p' + i), min: val('m' + i) }; }); };
+  var list = function () {
+    var opt = function (v, t, sel) { return '<option value="' + esc(v) + '"' + (String(v) === String(sel) ? ' selected' : '') + '>' + esc(t) + '</option>'; };
+    el('ov').innerHTML = overs.map(function (o, i) {
+      var ms = ''; for (var m = 15; m <= 720; m += 15) ms += opt(m, (m >= 60 ? Math.floor(m / 60) + '時間' : '') + (m % 60 ? m % 60 + '分' : ''), o.min);
+      return '<div class="rec"><label for="p' + i + '">番組</label><select id="p' + i + '"><option value="">選んでください</option>' + S.programs.map(function (p) { return opt(p, p, o.program); }).join('') + '</select><label for="m' + i + '">超過時間</label><select id="m' + i + '"><option value="">選んでください</option>' + ms + '</select><button class="del" data-i="' + i + '">この超過を消す</button></div>';
+    }).join('');
+    [].forEach.call(document.querySelectorAll('.del'), function (b) { b.onclick = function () { keep(); overs.splice(Number(b.dataset.i), 1); list(); }; });
+  };
+  on('add', function () { keep(); overs.push({}); list(); });
+  on('go', function () { keep(); call('clockOut', withMe({ recordId: S.recordId, rest: val('rest'), overs: overs, works: W(), reason: val('reason'), reqId: id }), show); });
+  on('fg', forgotForm); on('view', pinForm);
+}
+function outDone() {
+  draw('red', head() + '<h1>退勤</h1><p class="time">' + esc(S.at) + '</p><p class="msg">お疲れ様でした。<br>気を付けてお帰り下さい。</p><p class="c">実働 ' + esc(S.work) + '（休憩 ' + esc(S.rest) + '分）</p>' +
+    (S.warning ? '<div class="warn">' + esc(S.warning) + '<br>入力どおり保存し、管理者にも知らせました。</div>' : ''));
+}
+function forgotForm() {
+  var id = uuid();
+  draw('', head() + '<h2>前回の退勤時刻を<br>教えてください</h2><div class="card"><p>前回の出勤：<b>' + esc(S.inAt) + '</b></p><label for="out">前回の退勤</label><input id="out" type="datetime-local" value="' + esc(S.inLocal.slice(0, 11)) + '" min="' + esc(S.inLocal) + '" max="' + esc(S.nowLocal) + '">' + restInput(60) + '</div>' + worksHtml('前回の作業') +
+    '<div class="card"><label for="why">理由</label><input id="why" maxlength="300" value="退勤の打刻忘れ"><button class="big go" id="a">申請して 今日の出勤を記録</button></div>');
+  bindRest(); bindWorks([], S.programs);
+  on('a', function () { call('forgot', withMe({ recordId: S.recordId, out: val('out'), rest: val('rest'), works: W(), reason: val('why'), reqId: id }), show); });
+}
+
+/* ---- 記録の閲覧・修正申請 ---- */
+var V = null;
+function pinForm() {
+  if (!me.token) return askPin();
+  call('login', withMe(), function (r) { if (r.needPin) return askPin(); V = r; showMonth(r.ym); }, function (m) { draw('', '<button class="big" id="re">もう一度ためす</button>'); on('re', pinForm); error(m); });
+}
+function askPin() {
+  var go = function (staff) {
+    draw('', '<h2>自分の記録</h2><div class="card"><label for="sid">名前</label>' + staffSelect(staff) + '<label for="pin">暗証番号（4けた）</label>' + pinInput() + '<button class="big go" id="a">見る</button></div>');
+    on('a', function () { call('login', { staffId: val('sid'), pin: val('pin') }, function (r) { V = r; showMonth(r.ym); }); });
+  };
+  call('names', {}, function (r) { go(r.staff); }, function (m) { draw('', '<button class="big" id="re">もう一度ためす</button>'); on('re', askPin); error(m); });
+}
+function move(ym, n) { var a = ym.split('-').map(Number), d = new Date(Date.UTC(a[0], a[1] - 1 + n, 1)); return d.toISOString().slice(0, 7); }
+function showMonth(ym, note) {
+  call('history', { session: V.session, ym: ym }, function (r) {
+    draw('', (note ? '<div class="warn">' + esc(note) + '</div>' : '') + '<div class="who">' + esc(V.name) + ' さん</div><div class="row"><button id="pv">前の月</button><h2 style="flex:1.5;font-size:21px;white-space:nowrap;align-self:center">' + r.ym.slice(0, 4) + '年' + Number(r.ym.slice(5)) + '月度</h2><button id="nx">次の月</button></div>' +
+      '<div class="card"><p class="c">' + esc(r.span) + '<br>' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b></p>' + (r.list.map(function (x, i) {
+        var red = x.fixed || x.isNew;
+        return '<div class="rec"><div class="' + (red ? 'fix' : '') + (x.fixed ? ' tap' : '') + '" data-i="' + i + '"' + (x.fixed ? ' role="button" tabindex="0" title="修正理由：' + esc(x.reason) + '"' : '') + '>' + (red ? '★ ' : '') + esc(x.inAt) + ' 〜 ' + (esc(x.outAt) || '未退勤') + '</div>' +
+          '<div class="small">' + (x.outAt ? (x.work ? '実働 ' + esc(x.work) + '・' : '') + '休憩 ' + esc(x.rest) + '分' : '') + (x.outside ? '・社外打刻' : '') + (x.works && x.works.length ? '<br>' + esc(x.works.join('、')) : '') + '</div>' + (x.fixed ? '<div class="small" id="d' + i + '" hidden>修正理由：' + esc(x.reason) + '<br>' + esc(x.orig) + '</div>' : '') +
+          (x.wait ? '<div class="fix small">' + esc(x.wait) + '</div>' : '') + (x.rejected ? '<div class="small"><b>' + esc(x.rejected) + '</b></div>' : '') + (x.warning ? '<div class="warn small">' + esc(x.warning) + '</div>' : '') +
+          (x.id && !x.wait ? '<button class="ed" data-i="' + i + '">この記録の修正を申請</button>' : '') + '</div>';
+      }).join('') || '<p class="c">この月度の記録はありません。</p>') + '</div><button id="nw">記録がない日を手入力で申請</button>');
+    [].forEach.call(document.querySelectorAll('.tap'), function (d) { d.onclick = function () { var x = el('d' + d.dataset.i); x.hidden = !x.hidden; }; d.onkeydown = function (e) { if (e.key === 'Enter') d.onclick(); }; });
+    [].forEach.call(document.querySelectorAll('.ed'), function (b) { b.onclick = function () { applyForm(r.ym, r.list[b.dataset.i], r.programs); }; });
+    on('pv', function () { showMonth(move(r.ym, -1)); }); on('nx', function () { showMonth(move(r.ym, 1)); }); on('nw', function () { applyForm(r.ym, null, r.programs); });
+  });
+}
+function applyForm(ym, x, programs) {
+  var id = uuid();
+  draw('', '<h2>' + (x ? '記録の修正を申請' : '手入力で申請') + '</h2><div class="card"><label for="in">出勤</label><input id="in" type="datetime-local" value="' + (x ? esc(x.inLocal) : '') + '"><label for="out">退勤</label><input id="out" type="datetime-local" value="' + (x ? esc(x.outLocal) : '') + '">' + restInput(x && x.rest !== '' ? x.rest : 60) + '</div>' + worksHtml('作業') +
+    '<div class="card"><label for="why">理由（かならず入力）</label><textarea id="why" rows="3" maxlength="300"></textarea><button class="big go" id="a">申請する</button><button id="bk">もどる</button></div><p class="small">管理者が承認するまでは、元の時刻のまま集計されます。</p>');
+  bindRest(); bindWorks(x ? x.works : [], programs);
+  on('a', function () { call('apply', { session: V.session, recordId: x ? x.id : '', in: val('in'), out: val('out'), rest: val('rest'), works: W(), reason: val('why'), reqId: id }, function (z) { [].forEach.call(document.querySelectorAll('button'), function (b) { b.disabled = false; }); showMonth(z.ym, '申請しました。管理者の承認を待っています。'); }); });
+  on('bk', function () { showMonth(ym); });
+}
+
+/* ---- 管理者の承認 ---- */
+function approve() {
+  var p = { id: BOOT.id, no: BOOT.no, k: BOOT.k };
+  var view = function (r) {
+    draw('', '<h2>修正申請の確認</h2><div class="card"><p class="who">' + esc(r.name) + ' さん</p><p>元の記録：<br><b>' + (r.kind === '新規' ? 'なし（手入力・未確定）' : esc(r.before)) + '</b></p><p class="fix">申請内容：<br>' + esc(r.after) + '　休憩' + esc(r.rest) + '分</p><p>作業：<br><b>' + (esc(r.works) || '入力なし') + '</b></p><p>理由：<br><b>' + esc(r.reason) + '</b></p></div>' +
+      (r.state === '申請中' ? '<button class="big go" id="ok">承認する</button><button id="ng">却下する</button>' : '<p class="msg">' + esc(r.state) + '済み（' + esc(r.by) + '）</p>'));
+    var send = function (ok) { return function () { call('approvalDo', { id: p.id, no: p.no, k: p.k, ok: ok }, view); }; };
+    on('ok', send(true)); on('ng', send(false));
+  };
+  call('approvalGet', p, view, function (m) { draw('', '<h2>修正申請の確認</h2>'); error(m); });
+}
+
+/* ---- 開始：先にURLへ「読み込み済み」の印を付け、再読み込みやタブの復元では打刻しない ---- */
+if (BOOT.mode === 'approve') approve();
+else if (BOOT.mode === 'view') pinForm();
+else { try { window.history.replaceState(null, '', '?mode=' + BOOT.mode + '&seen=1'); } catch (e) {} open(); }
+</script>
+</body>
+</html>
