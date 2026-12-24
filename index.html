@@ -197,8 +197,8 @@ function askPin() {
 function move(ym, n) { var a = ym.split('-').map(Number), d = new Date(Date.UTC(a[0], a[1] - 1 + n, 1)); return d.toISOString().slice(0, 7); }
 function showMonth(ym, note) {
   call('history', { session: V.session, ym: ym }, function (r) {
-    draw('', (note ? '<div class="warn">' + esc(note) + '</div>' : '') + '<div class="who">' + esc(V.name) + ' さん</div><div class="row"><button id="pv">前の月</button><h2 style="flex:1.5;font-size:21px;white-space:nowrap;align-self:center">' + r.ym.slice(0, 4) + '年' + Number(r.ym.slice(5)) + '月度</h2><button id="nx">次の月</button></div>' +
-      '<div class="card"><p class="c">' + esc(r.span) + '<br>' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b></p>' + (r.list.map(function (x, i) {
+    draw('', (note ? '<div class="warn">' + esc(note) + '</div>' : '') + '<div class="who">' + esc(V.name) + ' さん</div><h2 style="margin:4px 0 0;font-size:29px">' + esc(r.span) + '</h2><p class="c small" style="margin:0 0 8px">' + r.ym.slice(0, 4) + '年' + Number(r.ym.slice(5)) + '月度（' + Number(r.ym.slice(5)) + '月15日締め）</p><div class="row"><button id="pv">← 前の月度</button><button id="nx">次の月度 →</button></div>' +
+      '<div class="card"><p class="c">' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b></p>' + (r.list.map(function (x, i) {
         var red = x.fixed || x.isNew;
         return '<div class="rec"><div class="' + (red ? 'fix' : '') + (x.fixed ? ' tap' : '') + '" data-i="' + i + '"' + (x.fixed ? ' role="button" tabindex="0" title="修正理由：' + esc(x.reason) + '"' : '') + '>' + (red ? '★ ' : '') + esc(x.inAt) + ' 〜 ' + (esc(x.outAt) || '未退勤') + '</div>' +
           '<div class="small">' + (x.outAt ? (x.work ? '実働 ' + esc(x.work) + '・' : '') + '休憩 ' + esc(x.rest) + '分' : '') + (x.outside ? '・社外打刻' : '') + (x.works && x.works.length ? '<br>' + esc(x.works.join('、')) : '') + '</div>' + (x.fixed ? '<div class="small" id="d' + i + '" hidden>修正理由：' + esc(x.reason) + '<br>' + esc(x.orig) + '</div>' : '') +
