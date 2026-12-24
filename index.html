@@ -25,6 +25,9 @@ input.pin{text-align:center;font-size:36px;letter-spacing:.4em}
 .warn{background:#fff1c9;color:#5c3c00;border-radius:12px;padding:12px;margin:12px 0;font-weight:700}
 .err{background:#fff;color:#a30d0d;border:3px solid #a30d0d;border-radius:12px;padding:12px;margin:12px 0;font-weight:700}
 .fix{color:#c00000;font-weight:700}.tap{text-decoration:underline;cursor:pointer}.small{font-size:16px}.rec{border-top:1px solid #cfd5dd;padding:12px 0}.rec button{min-height:48px;font-size:17px}
+table{width:100%;border-collapse:collapse;font-size:17px;font-variant-numeric:tabular-nums}th{font-size:14px;text-align:left;padding:6px 3px;border-bottom:2px solid #7a8492}
+td{padding:11px 3px;border-top:1px solid #cfd5dd;white-space:nowrap}td:last-child{white-space:normal;font-size:14px;line-height:1.35}tr.day{cursor:pointer}tr.day:focus-visible{outline:3px solid #f2b400;outline-offset:-3px}
+tr.sun{background:#fdeaea}tr.sat{background:#e8f0fe}tr.sun td:first-child{color:#c00000}tr.sat td:first-child{color:#1558d6}tr.det td{background:#f4f6f9;white-space:normal;font-size:16px;line-height:1.6;border-top:0}tr.det button{min-height:48px;font-size:17px}
 </style>
 </head>
 <body>
@@ -103,8 +106,8 @@ function pinInput() { return '<input class="pin" id="pin" type="password" inputm
 
 function inDone() {
   var out = BOOT.mode === 'outside' ? '<div class="card" id="rs"><label for="reason">外で打刻した理由</label><input id="reason" maxlength="200" placeholder="例：直行ロケ"><button id="save">理由を保存</button></div>' : '';
-  draw('blue', head() + '<h1>出勤</h1><p class="time">' + esc(S.at) + '</p><p class="msg">おはようございます!<br>今日も一日よろしくお願いします。</p>' + out + gapsHtml(S.gaps || []) + '<button id="cancel"></button>');
-  bindGaps(S.gaps || []);
+  draw('blue', head() + '<h1>出勤</h1><p class="time">' + esc(S.at) + '</p><p class="msg">おはようございます!<br>今日も一日よろしくお願いします。</p>' + out + gapsHtml(S.gaps || []) + '<button id="cancel"></button>' + recBtn);
+  bindGaps(S.gaps || []); on('view', pinForm);
   var end = Date.now() + S.cancelMs, id = S.recordId;
   var tick = function () {
     var b = el('cancel'), n = Math.ceil((end - Date.now()) / 1000);
@@ -193,7 +196,8 @@ function outForm() {
 }
 function outDone() {
   draw('red', head() + '<h1>退勤</h1><p class="time">' + esc(S.at) + '</p><p class="msg">お疲れ様でした。<br>気を付けてお帰り下さい。</p><p class="c">実働 ' + esc(S.work) + '（休憩 ' + esc(S.rest) + '分）</p>' +
-    (S.warning ? '<div class="warn">' + esc(S.warning) + '<br>入力どおり保存し、管理者にも知らせました。</div>' : ''));
+    (S.warning ? '<div class="warn">' + esc(S.warning) + '<br>入力どおり保存し、管理者にも知らせました。</div>' : '') + recBtn);
+  on('view', pinForm);
 }
 function forgotForm() {
   var id = uuid();
@@ -220,17 +224,35 @@ function move(ym, n) { var a = ym.split('-').map(Number), d = new Date(Date.UTC(
 function showMonth(ym, note) {
   call('history', { session: V.session, ym: ym }, function (r) {
     draw('', (note ? '<div class="warn">' + esc(note) + '</div>' : '') + '<div class="who">' + esc(V.name) + ' さん</div><h2 style="margin:4px 0 0;font-size:29px">' + esc(r.span) + '</h2><p class="c small" style="margin:0 0 8px">' + r.ym.slice(0, 4) + '年' + Number(r.ym.slice(5)) + '月度（' + Number(r.ym.slice(5)) + '月15日締め）</p><div class="row"><button id="pv">← 前の月度</button><button id="nx">次の月度 →</button></div>' +
-      '<div class="card"><p class="c">' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b>' + (r.leaves ? '<br>' + esc(r.leaves) : '') + '</p>' + (r.list.map(function (x, i) {
-        var red = x.fixed || x.isNew;
-        return '<div class="rec"><div class="' + (red ? 'fix' : '') + (x.fixed ? ' tap' : '') + '" data-i="' + i + '"' + (x.fixed ? ' role="button" tabindex="0" title="修正理由：' + esc(x.reason) + '"' : '') + '>' + (red ? '★ ' : '') + esc(x.inAt) + ' 〜 ' + (esc(x.outAt) || '未退勤') + '</div>' +
-          '<div class="small">' + (x.outAt ? (x.work ? '実働 ' + esc(x.work) + '・' : '') + '休憩 ' + esc(x.rest) + '分' : '') + (x.outside ? '・社外打刻' : '') + (x.works && x.works.length ? '<br>' + esc(x.works.join('、')) : '') + '</div>' + (x.fixed ? '<div class="small" id="d' + i + '" hidden>修正理由：' + esc(x.reason) + '<br>' + esc(x.orig) + '</div>' : '') +
-          (x.wait ? '<div class="fix small">' + esc(x.wait) + '</div>' : '') + (x.rejected ? '<div class="small"><b>' + esc(x.rejected) + '</b></div>' : '') + (x.warning ? '<div class="warn small">' + esc(x.warning) + '</div>' : '') +
-          (x.id && !x.wait ? '<button class="ed" data-i="' + i + '">この記録の修正を申請</button>' : '') + '</div>';
-      }).join('') || '<p class="c">この月度の記録はありません。</p>') + '</div><button id="nw">記録がない日を手入力で申請</button>');
-    [].forEach.call(document.querySelectorAll('.tap'), function (d) { d.onclick = function () { var x = el('d' + d.dataset.i); x.hidden = !x.hidden; }; d.onkeydown = function (e) { if (e.key === 'Enter') d.onclick(); }; });
+      '<div class="card"><p class="c">' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b>' + (r.leaves ? '<br>' + esc(r.leaves) : '') + '</p>' + monthTable(r) + '<p class="small">日付の行を押すと、くわしい内容と修正の申請が出ます。</p></div><button id="nw">記録がない日を手入力で申請</button>');
+    [].forEach.call(document.querySelectorAll('tr.day'), function (d) {
+      d.onclick = function () { var x = el('d' + d.dataset.i); x.hidden = !x.hidden; d.setAttribute('aria-expanded', String(!x.hidden)); };
+      d.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); d.onclick(); } };
+    });
     [].forEach.call(document.querySelectorAll('.ed'), function (b) { b.onclick = function () { applyForm(r.ym, r.list[b.dataset.i], r.programs); }; });
+    [].forEach.call(document.querySelectorAll('.nd'), function (b) { b.onclick = function () { applyForm(r.ym, null, r.programs, b.dataset.day); }; });
     on('pv', function () { showMonth(move(r.ym, -1)); }); on('nx', function () { showMonth(move(r.ym, 1)); }); on('nw', function () { applyForm(r.ym, null, r.programs); });
   });
+}
+/* 1日1行の一覧。行を押すと、その下に詳細を出す */
+function monthTable(r) {
+  var n = 0, body = r.table.map(function (t) {
+    var mine = r.list.map(function (x, i) { x.i = i; return x; }).filter(function (x) { return x.inAt.split(' ')[0] === t.d; });
+    return (mine.length ? mine : [null]).map(function (x, k) {
+      var id = n++, a = '', b = '', w = '', mark = k ? [] : [t.h].concat(x ? [] : [t.off === '休み' ? '休み' : t.off]), more = '';
+      if (x) {
+        var o = x.outAt ? x.outAt.split(' ') : null, m = /^(\d+)時間(\d+)分$/.exec(x.work || '');
+        a = x.inAt.split(' ')[1]; b = o ? (o[0] === t.d ? '' : '翌') + o[1] : '未退勤'; w = m ? m[1] + ':' + ('0' + m[2]).slice(-2) : '';
+        mark.push(x.fixed ? '★修正' : '', x.wait ? '★申請中' : '', x.rejected ? '却下' : '', x.warning ? '休憩不足' : '', x.outside ? '社外' : '');
+        more = (x.rest !== '' && x.rest != null ? '休憩 ' + esc(x.rest) + '分<br>' : '') + (x.works && x.works.length ? '作業：' + esc(x.works.join('、')) + '<br>' : '') +
+          (x.fixed ? '修正理由：' + esc(x.reason) + '<br>' + esc(x.orig) + '<br>' : '') + (x.wait ? '<span class="fix">' + esc(x.wait) + '</span><br>' : '') + (x.rejected ? '<b>' + esc(x.rejected) + '</b><br>' : '') + (x.warning ? esc(x.warning) + '<br>' : '') +
+          (x.id && !x.wait ? '<button class="ed" data-i="' + x.i + '">この記録の修正を申請</button>' : '');
+      } else more = '打刻はありません。<br><button class="nd" data-day="' + t.key + '">この日を手入力で申請</button>';
+      return '<tr class="day ' + t.c + '" data-i="' + id + '" tabindex="0" role="button" aria-expanded="false"><td>' + (k ? '' : esc(t.d) + '(' + t.w + ')') + '</td><td' + (x && (x.fixed || x.isNew) ? ' class="fix"' : '') + '>' + esc(a) + '</td><td' + (x && (x.fixed || x.isNew) ? ' class="fix"' : '') + '>' + esc(b) + '</td><td>' + w + '</td><td>' + esc(mark.filter(String).join('・')) + '</td></tr>' +
+        '<tr class="det" id="d' + id + '" hidden><td colspan="5">' + more + '</td></tr>';
+    }).join('');
+  }).join('');
+  return body ? '<table><thead><tr><th>日付</th><th>出勤</th><th>退勤</th><th>実働</th><th>備考</th></tr></thead><tbody>' + body + '</tbody></table>' : '<p class="c">この月度は、まだ始まっていません。</p>';
 }
 function applyForm(ym, x, programs, day) {
   var blank = day ? day + 'T00:00' : '';
