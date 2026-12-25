@@ -226,7 +226,12 @@ function showMonth(ym, note) {
     draw('', (note ? '<div class="warn">' + esc(note) + '</div>' : '') + '<div class="who">' + esc(V.name) + ' さん</div><h2 style="margin:4px 0 0;font-size:29px">' + esc(r.span) + '</h2><p class="c small" style="margin:0 0 8px">' + r.ym.slice(0, 4) + '年' + Number(r.ym.slice(5)) + '月度（' + Number(r.ym.slice(5)) + '月15日締め）</p><div class="row"><button id="pv">← 前の月度</button><button id="nx">次の月度 →</button></div>' +
       '<div class="card"><p class="c">' + r.days + '日出勤<br><b style="font-size:29px">合計 ' + esc(r.total) + '</b>' + (r.leaves ? '<br>' + esc(r.leaves) : '') + '</p>' + monthTable(r) + '<p class="small">日付の行を押すと、くわしい内容と修正の申請が出ます。</p></div><button id="nw">記録がない日を手入力で申請</button>');
     [].forEach.call(document.querySelectorAll('tr.day'), function (d) {
-      d.onclick = function () { var x = el('d' + d.dataset.i); x.hidden = !x.hidden; d.setAttribute('aria-expanded', String(!x.hidden)); };
+      d.onclick = function () {
+        var x = el('d' + d.dataset.i), show = x.hidden;
+        [].forEach.call(document.querySelectorAll('tr.det'), function (o) { o.hidden = true; });
+        [].forEach.call(document.querySelectorAll('tr.day'), function (o) { o.setAttribute('aria-expanded', 'false'); });
+        x.hidden = !show; d.setAttribute('aria-expanded', String(show));
+      };
       d.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); d.onclick(); } };
     });
     [].forEach.call(document.querySelectorAll('.ed'), function (b) { b.onclick = function () { applyForm(r.ym, r.list[b.dataset.i], r.programs); }; });
@@ -279,6 +284,11 @@ function approve() {
 /* ---- 開始：先にURLへ「読み込み済み」の印を付け、再読み込みやタブの復元では打刻しない ---- */
 if (BOOT.mode === 'approve') approve();
 else if (BOOT.mode === 'view') pinForm();
+else if (BOOT.mode === 'office' && BOOT.seen) {
+  /* ブックマークや再読み込みで開いた社内用。打刻はQRを読んだときだけ */
+  draw('', '<h2>打刻するときは、<br>社内のQRを読んでください</h2><p class="c">この画面からは打刻できません。<br>ブックマークしていたら、消してください。</p><p class="c small">さきほどの打刻が記録されているかは、下のボタンで確認できます。</p>' + recBtn);
+  on('view', pinForm);
+}
 else { try { window.history.replaceState(null, '', '?mode=' + BOOT.mode + '&seen=1'); } catch (e) {} open(); }
 </script>
 </body>
